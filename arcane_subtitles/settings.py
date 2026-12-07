@@ -39,12 +39,13 @@ ALIGNMENTS = ("center", "left", "right")
 @dataclass
 class Settings:
     # Overlay appearance
-    font_family: str = "Segoe UI"
+    font_family: str = "Source Sans 3"  # bundled; falls back to Segoe UI
     font_size: int = 28
-    text_color: str = "#ffffff"
-    speaker_color: str = "#ffd36b"
+    text_color: str = "#e8e3d7"
+    speaker_color: str = "#c7b58b"  # used when color_per_speaker is off
+    color_per_speaker: bool = True
     outline_width: int = 2
-    background_opacity: float = 0.45  # 0 = no box behind text, 1 = solid
+    background_opacity: float = 0.6  # 0 = no box behind text, 1 = solid
 
     # Overlay position
     screen_index: int = 0  # 0 = primary monitor
@@ -55,8 +56,13 @@ class Settings:
 
     # Subtitle timing
     line_duration_s: float = 5.0  # how long a finished line stays on screen
-    max_lines: int = 3  # older lines are dropped when this many are shown
+    max_lines: int = 4  # older lines are dropped when this many are shown
+    max_rows_per_line: int = 3  # long lines lose their oldest words beyond this
     fade_ms: int = 400
+
+    # Crowds
+    merge_speakers: bool = True  # one line per speaker; new speech extends it
+    show_crosstalk: bool = True  # tag lines where people talk over each other
 
     # Transcription engine (read by the audio/transcription side of the app)
     whisper_model: str = "small"
@@ -80,6 +86,10 @@ class Settings:
         s.line_duration_s = _clamp_float(s.line_duration_s, 1.0, 60.0, d.line_duration_s)
         s.max_lines = _clamp_int(s.max_lines, 1, 10, d.max_lines)
         s.fade_ms = _clamp_int(s.fade_ms, 0, 3000, d.fade_ms)
+        s.max_rows_per_line = _clamp_int(s.max_rows_per_line, 1, 10, d.max_rows_per_line)
+        for name in ("color_per_speaker", "merge_speakers", "show_crosstalk"):
+            if not isinstance(getattr(s, name), bool):
+                setattr(s, name, getattr(d, name))
         s.feed_port = _clamp_int(s.feed_port, 1024, 65535, d.feed_port)
         if s.anchor not in ANCHORS:
             s.anchor = d.anchor

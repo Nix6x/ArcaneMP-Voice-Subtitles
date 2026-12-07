@@ -14,15 +14,19 @@ from .feed_receiver import FeedReceiver
 from .overlay import OverlayWindow
 from .settings import Settings, default_settings_path, load_settings, save_settings
 from .settings_dialog import SettingsDialog
+from . import theme
 
 DEMO_SCRIPT = [
-    # (delay ms, speaker, text, id, final)
-    (500, "Seren", "Anyone know where the", "d1", False),
-    (500, "Seren", "Anyone know where the Room of Requirement entrance is?", "d1", True),
-    (2200, "Tobias", "Seventh floor, past the", "d2", False),
-    (600, "Tobias", "Seventh floor, past the tapestry with the dancing trolls.", "d2", True),
-    (2500, "", "Meet you there in five minutes, bring your broom.", None, True),
-    (3000, "Seren", "On my way!", None, True),
+    # (delay ms, speaker, text, id, final) - a small crowd talking over each other
+    (400, "Speaker 1", "Anyone know where the", "d1", False),
+    (500, "Speaker 1", "Anyone know where the Room of Requirement entrance is?", "d1", True),
+    (1500, "Speaker 2", "Seventh floor, past the", "d2", False),
+    (400, "Speaker 3", "Wait, is", "d3", False),
+    (400, "Speaker 2", "Seventh floor, past the tapestry with the", "d2", False),
+    (300, "Speaker 3", "Wait, is the duel still on tonight?", "d3", True),
+    (500, "Speaker 2", "Seventh floor, past the tapestry with the dancing trolls.", "d2", True),
+    (1800, "Speaker 1", "Thanks! Meet you there in five.", "d4", True),
+    (1500, "Speaker 4", "Bring your broom, we're flying after.", "d5", True),
 ]
 
 
@@ -120,12 +124,11 @@ def _make_icon() -> QIcon:
     pm.fill(QColor(0, 0, 0, 0))
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setBrush(QColor("#2b2140"))
-    p.setPen(QColor("#ffd36b"))
-    p.drawRoundedRect(4, 12, 56, 40, 10, 10)
-    f = QFont()
-    f.setPixelSize(22)
-    f.setBold(True)
+    p.setBrush(QColor(theme.NAVY))
+    p.setPen(QColor(theme.GOLD))
+    p.drawRect(4, 12, 56, 40)
+    f = QFont(theme.heading_family())
+    f.setPixelSize(24)
     p.setFont(f)
     p.drawText(pm.rect(), 0x84, "CC")  # AlignCenter
     p.end()
@@ -142,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
     qt_app = QApplication(sys.argv[:1])
     qt_app.setApplicationName("ArcaneMP Voice Subtitles")
     qt_app.setQuitOnLastWindowClosed(False)  # closing settings shouldn't quit the overlay
+    theme.load_fonts()
+    qt_app.setStyleSheet(theme.stylesheet())  # tray menu and dialogs
 
     app = App(args.config)
     app.start()

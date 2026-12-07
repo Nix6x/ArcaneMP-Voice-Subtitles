@@ -6,14 +6,14 @@ from arcane_subtitles.feed_receiver import FeedReceiver
 
 
 def test_parse_message():
-    assert parse_message(b'{"text": "hi"}') == {"text": "hi", "speaker": "", "id": None, "final": True}
+    assert parse_message(b'{"text": "hi"}') == {"text": "hi", "speaker": "", "id": None, "final": True, "crosstalk": None}
     assert parse_message(b'{"clear": true}') == {"clear": True}
     assert parse_message(b"nope") is None
     assert parse_message(b'{"text": 5}') is None
     assert parse_message(b'"text"') is None
     assert parse_message(b"\xff\xfe") is None
-    m = parse_message(b'{"text": "a", "speaker": "B", "id": 7, "final": false}')
-    assert m == {"text": "a", "speaker": "B", "id": "7", "final": False}
+    m = parse_message(b'{"text": "a", "speaker": "B", "id": 7, "final": false, "crosstalk": true}')
+    assert m == {"text": "a", "speaker": "B", "id": "7", "final": False, "crosstalk": True}
 
 
 def _free_port():
@@ -36,5 +36,5 @@ def test_receiver_gets_lines(qapp):
         qapp.processEvents()
         time.sleep(0.01)
     rx.stop()
-    assert got == [("hello", "Seren", "u1", False)]
+    assert got == [("hello", "Seren", "u1", False, None)]
     assert cleared == [True]

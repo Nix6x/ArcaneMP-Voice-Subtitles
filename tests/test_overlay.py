@@ -35,10 +35,39 @@ def test_height_grows_with_lines_and_font(qapp, clock):
 
 
 def test_long_line_wraps(qapp, clock):
-    w = OverlayWindow(Settings(max_width_pct=20), clock=clock)
+    w = OverlayWindow(Settings(max_width_pct=20, max_rows_per_line=10), clock=clock)
     w.push("word " * 60)
-    (_, rows), = w._layout
-    assert len(rows) > 1
+    (block,) = w._blocks
+    assert len(block.rows) > 1
+
+
+def test_long_line_keeps_newest_words(qapp, clock):
+    w = OverlayWindow(Settings(max_width_pct=20, max_rows_per_line=2), clock=clock)
+    w.push(" ".join(f"w{i}" for i in range(200)))
+    (block,) = w._blocks
+    assert len(block.rows) == 2
+    assert block.rows[0][0].startswith("\u2026")
+    assert block.rows[-1][-1] == "w199"
+
+
+def test_crosstalk_tag_shown_and_can_be_hidden(qapp, clock):
+    w = OverlayWindow(Settings(), clock=clock)
+    w.push("I think we should", "Speaker 1", "a", final=False)
+    w.push("No wait", "Speaker 2", "b", final=False)
+    assert [b.tag for b in w._blocks] == ["crosstalk", "crosstalk"]
+    w.apply_settings(Settings(show_crosstalk=False))
+    assert [b.tag for b in w._blocks] == ["", ""]
+
+
+def test_speakers_get_house_colours(qapp, clock):
+    from arcane_subtitles import theme
+
+    w = OverlayWindow(Settings(), clock=clock)
+    for n in range(1, 5):
+        w.push("hi", f"Speaker {n}", id=str(n))
+    assert [b.color.name() for b in w._blocks] == list(theme.SPEAKER_PALETTE[:4])
+    w.apply_settings(Settings(color_per_speaker=False, speaker_color="#123456"))
+    assert {b.color.name() for b in w._blocks} == {"#123456"}
 
 
 def test_preview_lines_toggle(qapp, clock):

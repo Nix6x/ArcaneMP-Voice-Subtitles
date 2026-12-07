@@ -11,7 +11,7 @@ from .feed import MAX_DATAGRAM, parse_message
 class FeedReceiver(QObject):
     """Listens on localhost only and emits each valid message."""
 
-    lineReceived = Signal(str, str, object, bool)  # text, speaker, id or None, final
+    lineReceived = Signal(str, str, object, bool, object)  # text, speaker, id or None, final, crosstalk or None
     clearRequested = Signal()
 
     def __init__(self, port: int, parent=None):
@@ -40,4 +40,4 @@ class FeedReceiver(QObject):
             if msg.get("clear"):
                 self.clearRequested.emit()
             else:
-                self.lineReceived.emit(msg["text"], msg["speaker"], msg["id"], msg["final"])
+                self.lineReceived.emit(msg["text"], msg["speaker"], msg["id"], msg["final"], msg["crosstalk"])

@@ -44,3 +44,49 @@ def test_empty_text_removes_line(clock):
     assert b.visible() == []
     b.push("   ")
     assert b.visible() == []
+
+
+def test_same_speaker_extends_own_line(clock):
+    b = SubtitleBuffer(max_lines=4, line_duration_s=5, clock=clock)
+    b.push("Hello there.", speaker="Speaker 1", id="u1")
+    b.push("Hi!", speaker="Speaker 2", id="u2")
+    clock.t += 3
+    b.push("Follow me", speaker="Speaker 1", id="u3", final=False)
+    texts = [(l.speaker, l.display_text) for l in b.visible()]
+    assert texts == [("Speaker 1", "Hello there. Follow me"), ("Speaker 2", "Hi!")]
+    # Streaming updates of the new utterance keep the earlier words.
+    b.push("Follow me upstairs.", speaker="Speaker 1", id="u3", final=True)
+    assert b.visible()[0].display_text == "Hello there. Follow me upstairs."
+    # Its countdown restarted: Speaker 2 expires first.
+    clock.t += 2.5
+    assert b.expire()
+    assert [l.speaker for l in b.visible()] == ["Speaker 1"]
+
+
+def test_merge_can_be_turned_off(clock):
+    b = SubtitleBuffer(max_lines=4, clock=clock, merge_speakers=False)
+    b.push("one", speaker="A")
+    b.push("two", speaker="A")
+    assert len(b.visible()) == 2
+
+
+def test_crosstalk_marks_overlapping_live_lines(clock):
+    b = SubtitleBuffer(clock=clock)
+    b.push("I was", speaker="Speaker 1", id="a", final=False)
+    assert not b.visible()[0].crosstalk
+    b.push("Over here", speaker="Speaker 2", id="b", final=False)
+    assert all(l.crosstalk for l in b.visible())
+
+
+def test_no_crosstalk_when_one_finished_before_other_started(clock):
+    b = SubtitleBuffer(clock=clock)
+    b.push("Done talking.", speaker="Speaker 1", id="a", final=True)
+    b.push("My turn", speaker="Speaker 2", id="b", final=False)
+    assert not any(l.crosstalk for l in b.visible())
+
+
+def test_engine_can_override_crosstalk(clock):
+    b = SubtitleBuffer(clock=clock)
+    b.push("x", speaker="A", id="a", final=False)
+    line = b.push("y", speaker="B", id="b", final=False, crosstalk=False)
+    assert line.crosstalk is False

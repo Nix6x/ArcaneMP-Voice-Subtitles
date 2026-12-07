@@ -3,10 +3,11 @@ lines on the overlay.
 
 Each UDP datagram sent to 127.0.0.1:<feed_port> is one JSON object:
 
-    {"text": "Hello there", "speaker": "Seren", "id": "utt-12", "final": false}
+    {"text": "Hello there", "speaker": "Speaker 2", "id": "utt-12", "final": false}
     {"clear": true}
 
-Only ``text`` is required. Reuse an ``id`` to update a line in place while it is
+Only ``text`` is required. ``"crosstalk": true/false`` overrides the overlay's
+own guess about whether people are talking over each other. Reuse an ``id`` to update a line in place while it is
 still being transcribed, then send it with ``"final": true``.
 """
 
@@ -20,11 +21,20 @@ import socket
 MAX_DATAGRAM = 8192
 
 
-def send_line(text: str, speaker: str = "", id: str | None = None, final: bool = True, port: int = 47615) -> None:
+def send_line(
+    text: str,
+    speaker: str = "",
+    id: str | None = None,
+    final: bool = True,
+    crosstalk: bool | None = None,
+    port: int = 47615,
+) -> None:
     """Send one subtitle line to a running overlay. Safe to call from any thread."""
     msg = {"text": text, "speaker": speaker, "final": final}
     if id is not None:
         msg["id"] = id
+    if crosstalk is not None:
+        msg["crosstalk"] = crosstalk
     _send(msg, port)
 
 
@@ -58,4 +68,5 @@ def parse_message(data: bytes) -> dict | None:
         "speaker": speaker[:40] if isinstance(speaker, str) else "",
         "id": str(msg_id)[:64] if msg_id is not None else None,
         "final": bool(msg.get("final", True)),
+        "crosstalk": msg["crosstalk"] if isinstance(msg.get("crosstalk"), bool) else None,
     }
