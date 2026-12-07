@@ -166,7 +166,7 @@ class SpeechPipeline(QObject):
                     self._capture_status("waiting", f"Waiting for {GAME_EXE} to start")
                     stop.wait(2.0)
                     continue
-            log.info("starting capture of %s", f"pid {pid}" if pid else "the default output")
+            log.info("starting capture of %s", f"game pid {pid}" if pid else "the default output")
             self._source = HelperSource(pid, helper)
             try:
                 self._source.run(self._queue_audio,

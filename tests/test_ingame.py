@@ -149,3 +149,11 @@ def test_game_found_under_the_launchers_process_name():
     assert not is_game_process("ArcaneMPLauncher.exe", None)
     assert is_game_process("HogwartsLegacy.exe", None)
     assert not is_game_process("ArcaneMPLauncher.exe", r"C:\x\NotHogwartsLegacy.exe")
+
+
+def test_game_window_recognised():
+    from arcane_subtitles.ingame import is_game_window
+
+    assert is_game_window("Hogwarts Legacy", "SomeClass")
+    assert is_game_window("", "UnrealWindow")
+    assert not is_game_window("ArcaneMP", "Chrome_WidgetWin_1")

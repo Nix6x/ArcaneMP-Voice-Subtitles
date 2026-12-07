@@ -55,6 +55,39 @@ def find_dll() -> Path | None:
 # under the launcher's name (ArcaneMPLauncher.exe), while its image path is
 # still ...\Phoenix\Binaries\Win64\HogwartsLegacy.exe.
 LAUNCHER_EXE = "ArcaneMPLauncher.exe"
+# The kernel may also report the launcher's path for it, so the game is
+# recognised by its window too: an Unreal Engine window, or one titled
+# "Hogwarts Legacy", owned by a launcher-named process.
+GAME_WINDOW_TITLE = "Hogwarts Legacy"
+GAME_WINDOW_CLASS = "UnrealWindow"
+
+
+def is_game_window(title: str, class_name: str) -> bool:
+    return class_name == GAME_WINDOW_CLASS or title.strip().lower().startswith(GAME_WINDOW_TITLE.lower())
+
+
+def _game_window_pids() -> set[int]:
+    """PIDs owning a top-level window that looks like the game's."""
+    import ctypes
+    from ctypes import wintypes
+
+    u32 = ctypes.WinDLL("user32", use_last_error=True)
+    pids: set[int] = set()
+    proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def visit(hwnd, _lparam):
+        title = ctypes.create_unicode_buffer(256)
+        cls = ctypes.create_unicode_buffer(256)
+        u32.GetWindowTextW(hwnd, title, 256)
+        u32.GetClassNameW(hwnd, cls, 256)
+        if is_game_window(title.value, cls.value):
+            pid = wintypes.DWORD()
+            u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            pids.add(int(pid.value))
+        return True
+
+    u32.EnumWindows(proc_t(visit), 0)
+    return pids
 
 
 def is_game_process(name: str, image_path: str | None, exe: str = GAME_EXE) -> bool:
@@ -115,6 +148,7 @@ def find_game_pid(exe: str = GAME_EXE) -> int | None:
     snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     if not snap or snap == wintypes.HANDLE(-1).value:
         return None
+    launchers: list[int] = []
     try:
         entry = PROCESSENTRY32W()
         entry.dwSize = ctypes.sizeof(entry)
@@ -124,13 +158,32 @@ def find_game_pid(exe: str = GAME_EXE) -> int | None:
             if name.lower() == exe.lower():
                 return int(entry.th32ProcessID)
             if name.lower() == LAUNCHER_EXE.lower():
-                path = _image_path(k32, int(entry.th32ProcessID))
-                if is_game_process(name, path, exe):
-                    return int(entry.th32ProcessID)
+                pid = int(entry.th32ProcessID)
+                if is_game_process(name, _image_path(k32, pid), exe):
+                    return pid
+                launchers.append(pid)
             ok = k32.Process32NextW(snap, ctypes.byref(entry))
     finally:
         k32.CloseHandle(snap)
+    if launchers:
+        windows = _game_window_pids()
+        for pid in launchers:
+            if pid in windows:
+                return pid
+        _log_once(f"{LAUNCHER_EXE} running (pids {launchers}) but no game window yet; game windows: {sorted(windows)}")
     return None
+
+
+_last_note = ""
+
+
+def _log_once(note: str) -> None:
+    global _last_note
+    if note != _last_note:
+        _last_note = note
+        import logging
+
+        logging.getLogger(__name__).info(note)
 
 
 def inject(pid: int, dll: Path, timeout_ms: int = 10000) -> None:
