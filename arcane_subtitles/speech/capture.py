@@ -44,12 +44,15 @@ class CaptureError(RuntimeError):
     pass
 
 
-def read_stream(stream, on_audio: AudioCallback, stop: threading.Event, chunk_bytes: int = 6400) -> None:
+def read_stream(stream, on_audio: AudioCallback, stop: threading.Event, chunk_bytes: int = 6400,
+                on_started=None) -> None:
     """Parse the helper's output: 'AVSC', rate, channels, then int16 frames."""
     header = _read_exact(stream, 12)
     if header is None or header[:4] != b"AVSC":
         raise CaptureError("audio helper sent no audio")
     rate, channels = struct.unpack("<II", header[4:])
+    if on_started is not None:
+        on_started(rate, channels)
     resampler = Resampler(rate, channels)
     while not stop.is_set():
         data = stream.read1(chunk_bytes) if hasattr(stream, "read1") else stream.read(chunk_bytes)
@@ -79,7 +82,7 @@ class HelperSource:
         self._proc: subprocess.Popen | None = None
         self._stop = threading.Event()
 
-    def run(self, on_audio: AudioCallback) -> None:
+    def run(self, on_audio: AudioCallback, on_started=None) -> None:
         """Blocks until the process ends, the helper fails, or stop() is called."""
         if self.helper is None:
             raise CaptureError(f"{HELPER} is missing from the app folder")
@@ -88,7 +91,7 @@ class HelperSource:
         self._proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE, creationflags=flags, bufsize=0)
         try:
-            read_stream(self._proc.stdout, on_audio, self._stop)
+            read_stream(self._proc.stdout, on_audio, self._stop, on_started=on_started)
         except CaptureError:
             err = self._stderr()
             raise CaptureError(err or "audio helper stopped") from None

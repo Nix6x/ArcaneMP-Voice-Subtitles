@@ -108,7 +108,10 @@ class WhisperEngine:
 
     def _warm_up(self) -> None:
         # The first call loads kernels (and, on GPU, CUDA libraries): do it now.
-        self.transcribe(np.zeros(SAMPLE_RATE, np.float32), partial=True)
+        segments, _ = self._model.transcribe(np.zeros(SAMPLE_RATE, np.float32), language=self.language,
+                                             beam_size=1, temperature=0.0, without_timestamps=True,
+                                             condition_on_previous_text=False, max_new_tokens=4)
+        list(segments)
 
     def transcribe(self, audio: np.ndarray, partial: bool = False) -> str:
         if self._model is None:

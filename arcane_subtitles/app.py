@@ -17,7 +17,7 @@ from .ingame import DLL_NAME, GAME_EXE, IngameBridge, InjectError, find_dll, fin
 from .overlay import OverlayWindow
 from .settings import Settings, default_settings_path, load_settings, save_settings
 from .settings_dialog import SettingsDialog
-from . import theme
+from . import logs, theme
 from .notice import INGAME_NOTICE_VERSION, NOTICE_VERSION, IngameRiskDialog, NoticeDialog
 
 DEMO_SCRIPT = [
@@ -144,9 +144,26 @@ class App(QObject):
         "error": "Captions: problem",
     }
 
+    def open_logs(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        logs.logs_dir().mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(logs.logs_dir())))
+
+    def _check_stuck(self, state: str) -> None:
+        if self.speech is not None and self.speech.state == state:
+            logs.dump_stacks(f"still '{state}' after 2 minutes")
+            self.notify("Captions are taking a long time to start. Details are in the log folder (tray menu).")
+
     def _speech_status(self, state: str, detail: str) -> None:
+        if state == "loading":
+            QTimer.singleShot(120_000, lambda: self._check_stuck("loading"))
         if self.tray:
-            self._status_action.setText(self._STATUS_PREFIX.get(state, state))
+            text = self._STATUS_PREFIX.get(state, state)
+            if detail and state != "off":
+                text += f" — {detail if len(detail) <= 70 else detail[:69] + '…'}"
+            self._status_action.setText(text)
             self._status_action.setToolTip(detail)
             self.tray.setToolTip(f"ArcaneMP Voice Subtitles\n{detail}" if detail else "ArcaneMP Voice Subtitles")
         if state in ("error", "downloading") or (state == "listening" and self.speech and self.speech.engine_note):
@@ -200,6 +217,7 @@ class App(QObject):
         self._load_action = menu.addAction("Load captions into the game (experimental)", self.load_into_game)
         self._unload_action = menu.addAction("Remove captions from the game", self.remove_from_game)
         menu.addSeparator()
+        menu.addAction("Open log folder", self.open_logs)
         menu.addAction("About and warnings…", lambda: NoticeDialog(first_run=False).exec())
         menu.addAction("Quit", QApplication.quit)
         tray.setContextMenu(menu)
@@ -345,6 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--listen-wav", metavar="FILE", help="caption a 16-bit WAV file instead of the game (testing)")
     args = parser.parse_args(argv)
 
+    logs.setup()
     qt_app = QApplication(sys.argv[:1])
     qt_app.setApplicationName("ArcaneMP Voice Subtitles")
     qt_app.setQuitOnLastWindowClosed(False)  # closing settings shouldn't quit the overlay

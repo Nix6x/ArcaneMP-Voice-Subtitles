@@ -14,7 +14,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from ..settings import APP_DIR_NAME
+from ..settings import data_dir
 
 SPEAKER_MODEL = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
 SPEAKER_MODEL_URL = (
@@ -29,11 +29,7 @@ WHISPER_SIZES_MB = {
 
 
 def models_dir() -> Path:
-    if sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    else:
-        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    return base / APP_DIR_NAME / "models"
+    return data_dir() / "models"
 
 
 def bundled_dirs() -> list[Path]:

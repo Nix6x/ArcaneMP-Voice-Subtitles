@@ -46,6 +46,10 @@ class SpeechPipeline(QObject):
         self._lock = threading.Lock()
         self._source = None
         self.state, self.detail = "off", ""
+        # Two halves of the status, combined by _publish().
+        self._engine = ("off", "")  # downloading / loading / ready / error
+        self._capture = ("off", "")  # waiting / capturing / error
+        self._label = ""
         self.engine = None
         self.engine_note = ""
         self._fatal = False  # the speech engine couldn't start: keep showing why
@@ -58,6 +62,8 @@ class SpeechPipeline(QObject):
         self._audio = queue.Queue()
         self._queued = 0
         self._fatal = False
+        self._engine = ("loading", "Starting speech recognition")
+        self._capture = ("off", "")
         if sys.platform != "win32" and not self._wav and self._engine_factory is None:
             self._set_state("error", "Capturing game audio needs Windows.")
             return
@@ -77,6 +83,7 @@ class SpeechPipeline(QObject):
             t.join(timeout=3)
         self._threads = []
         self.engine = None
+        self._engine = self._capture = ("off", "")
         self._set_state("off", "")
 
     def needs_restart(self, old: Settings, new: Settings) -> bool:
@@ -99,6 +106,35 @@ class SpeechPipeline(QObject):
             except RuntimeError:  # the app is shutting down
                 pass
 
+    def _engine_status(self, state: str, detail: str = "") -> None:
+        log.info("engine: %s %s", state, detail)
+        with self._lock:
+            self._engine = (state, detail)
+        self._publish()
+
+    def _capture_status(self, state: str, detail: str = "") -> None:
+        if (state, detail) != self._capture:
+            log.info("capture: %s %s", state, detail)
+        with self._lock:
+            self._capture = (state, detail)
+        self._publish()
+
+    def _publish(self) -> None:
+        with self._lock:
+            (es, ed), (cs, cd) = self._engine, self._capture
+        if es == "off" and cs == "off":
+            return
+        if es == "error":
+            self._set_state("error", ed)
+        elif es in ("downloading", "loading"):
+            self._set_state(es, ed)
+        elif cs == "error":
+            self._set_state("error", cd)
+        elif cs == "capturing":
+            self._set_state("listening", f"{cd} · {self._label}")
+        else:
+            self._set_state("waiting", cd or "Waiting for audio")
+
     def _queue_audio(self, audio: np.ndarray) -> None:
         with self._lock:
             self._queued += len(audio)
@@ -107,33 +143,42 @@ class SpeechPipeline(QObject):
     def _capture_main(self, s: Settings, stop: threading.Event) -> None:
         if self._wav:
             self._source = WavSource(self._wav)
+            self._capture_status("capturing", "Listening to your PC's sound")
             try:
                 self._source.run(self._queue_audio)
             except Exception as e:  # noqa: BLE001
-                self._set_state("error", f"Couldn't play {self._wav}: {e}")
+                self._capture_status("error", f"Couldn't play {self._wav}: {e}")
             return
         if sys.platform != "win32":
-            self._set_state("error", "Capturing game audio needs Windows.")
+            self._capture_status("error", "Capturing game audio needs Windows.")
             return
-        if find_helper() is None:
-            self._set_state("error", "The audio capture helper (arcane_capture.exe) is missing.")
+        helper = find_helper()
+        if helper is None:
+            self._capture_status("error", "The audio capture helper (arcane_capture.exe) is missing.")
             return
+        log.info("capture helper: %s", helper)
+        what = GAME_EXE if s.audio_source == "game" else "your PC's sound"
         while not stop.is_set():
             pid = None
             if s.audio_source == "game":
                 pid = find_game_pid()
                 if pid is None:
-                    if self.state not in ("loading", "downloading") and not self._fatal:
-                        self._set_state("waiting", f"Waiting for {GAME_EXE} to start")
+                    self._capture_status("waiting", f"Waiting for {GAME_EXE} to start")
                     stop.wait(2.0)
                     continue
-            self._source = HelperSource(pid)
+            log.info("starting capture of %s", f"pid {pid}" if pid else "the default output")
+            self._source = HelperSource(pid, helper)
             try:
-                self._source.run(self._queue_audio)
+                self._source.run(self._queue_audio,
+                                 on_started=lambda rate, ch: (
+                                     log.info("capture started: %d Hz, %d channel(s)", rate, ch),
+                                     self._capture_status("capturing", f"Listening to {what}")))
+                log.info("capture ended")
             except CaptureError as e:
+                log.warning("capture failed: %s", e)
                 if s.audio_source == "game" and find_game_pid() is None:
                     continue  # the game closed
-                self._set_state("error", f"Couldn't capture audio: {e}")
+                self._capture_status("error", f"Couldn't capture audio: {e}")
                 stop.wait(5.0)
             if s.audio_source == "system":
                 stop.wait(1.0)
@@ -148,18 +193,23 @@ class SpeechPipeline(QObject):
                             download_root=str(models.models_dir() / "whisper"))
         if not asr.is_downloaded():
             mb = models.WHISPER_SIZES_MB.get(s.whisper_model, 0)
-            self._set_state("downloading", f"Downloading the {s.whisper_model} speech model (about {mb} MB, first time only)")
+            self._engine_status("downloading", f"Downloading the {s.whisper_model} speech model (about {mb} MB, first time only)")
         else:
-            self._set_state("loading", f"Loading the {s.whisper_model} speech model")
+            self._engine_status("loading", f"Loading the {s.whisper_model} speech model")
+        t0 = time.perf_counter()
         info = asr.load()
+        log.info("whisper %s loaded on %s/%s in %.1fs %s", info.model, info.device, info.compute_type,
+                 time.perf_counter() - t0, info.note)
         speakers = None
         if s.tell_voices_apart:
             try:
                 path = models.find_speaker_model()
                 if path is None:
-                    self._set_state("downloading", "Downloading the voice model (30 MB, first time only)")
+                    self._engine_status("downloading", "Downloading the voice model (30 MB, first time only)")
                     path = models.fetch_speaker_model()
+                self._engine_status("loading", "Loading the voice model")
                 speakers = SpeakerTracker(sherpa_embedder(path))
+                log.info("voice model loaded: %s", path)
             except Exception as e:  # noqa: BLE001
                 log.warning("speaker separation off: %s", e)
                 self.engine_note = "Couldn't load the voice model, so all speech shows as one speaker."
@@ -176,30 +226,36 @@ class SpeechPipeline(QObject):
         except Exception as e:  # noqa: BLE001
             log.exception("speech engine failed to load")
             self._fatal = True
-            self._set_state("error", f"Speech recognition couldn't start: {str(e).splitlines()[0][:120] if str(e) else type(e).__name__}")
+            self._engine_status("error", f"Speech recognition couldn't start: {str(e).splitlines()[0][:120] if str(e) else type(e).__name__}")
             return
+        self._label = label
         def emit_line(*args):
             try:
                 self.lineReady.emit(*args)
             except RuntimeError:  # the app is shutting down
                 stop.set()
 
-        engine = CaptionEngine(asr, make_vad(), emit_line, speakers=speakers,
+        vad = make_vad()
+        log.info("voice activity detection: %s", type(vad).__name__)
+        engine = CaptionEngine(asr, vad, emit_line, speakers=speakers,
                                live_preview=s.live_captions, on_hint=self.hint.emit)
         self.engine = engine
-        what = GAME_EXE if s.audio_source == "game" and not self._wav else "your PC's sound"
-        while not stop.is_set():
-            try:
-                chunk = self._audio.get(timeout=0.25)
-            except queue.Empty:
-                continue
-            if self.state != "listening":
-                self._set_state("listening", f"Listening to {what} · {label}")
-            with self._lock:
-                self._queued -= len(chunk)
-                engine.backlog_s = self._queued / SAMPLE_RATE
-            engine.feed(chunk)
-        engine.flush()
+        self._engine_status("ready")
+        try:
+            while not stop.is_set():
+                try:
+                    chunk = self._audio.get(timeout=0.25)
+                except queue.Empty:
+                    continue
+                with self._lock:
+                    self._queued -= len(chunk)
+                    engine.backlog_s = self._queued / SAMPLE_RATE
+                engine.feed(chunk)
+            engine.flush()
+        except Exception as e:  # noqa: BLE001
+            log.exception("speech engine stopped")
+            self._fatal = True
+            self._engine_status("error", f"Speech recognition stopped: {str(e)[:120] or type(e).__name__}")
 
 
 def wait_for_state(pipeline: SpeechPipeline, states, timeout: float = 10.0) -> bool:

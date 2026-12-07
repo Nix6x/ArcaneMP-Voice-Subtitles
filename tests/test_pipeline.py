@@ -45,7 +45,7 @@ def test_pipeline_turns_a_wav_into_lines(qapp, tmp_path, monkeypatch):
     finals = [l for l in lines if l[3]]
     assert finals and finals[0][0].startswith("said") and finals[0][2] == "seg-1"
     assert any(not l[3] for l in lines)  # a live preview came first
-    assert states[0][0] == "listening" and "your PC's sound" in states[0][1]
+    assert ("listening" in [st for st, _ in states]) and any("your PC" in d for _, d in states)
     assert pipe.state == "off"
 
 

@@ -169,6 +169,15 @@ def config_dir() -> Path:
     return base / APP_DIR_NAME
 
 
+def data_dir() -> Path:
+    """Machine-local data: downloaded models and logs (%LOCALAPPDATA% on Windows)."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return base / APP_DIR_NAME
+
+
 def default_settings_path() -> Path:
     return config_dir() / "settings.json"
 
