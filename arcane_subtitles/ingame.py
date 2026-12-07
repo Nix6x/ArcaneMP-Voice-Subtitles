@@ -51,8 +51,39 @@ def find_dll() -> Path | None:
     return next((c for c in candidates if c.is_file()), None)
 
 
+# The ArcaneMP launcher starts the game in a way that makes Windows list it
+# under the launcher's name (ArcaneMPLauncher.exe), while its image path is
+# still ...\Phoenix\Binaries\Win64\HogwartsLegacy.exe.
+LAUNCHER_EXE = "ArcaneMPLauncher.exe"
+
+
+def is_game_process(name: str, image_path: str | None, exe: str = GAME_EXE) -> bool:
+    if name.lower() == exe.lower():
+        return True
+    return bool(image_path) and image_path.replace("/", "\\").lower().endswith("\\" + exe.lower())
+
+
+def _image_path(k32, pid: int) -> str | None:
+    """Full path of a process's executable (asks Windows only; reads no memory)."""
+    import ctypes
+    from ctypes import wintypes
+
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not h:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(buf))
+        if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            return buf.value
+        return None
+    finally:
+        k32.CloseHandle(h)
+
+
 def find_game_pid(exe: str = GAME_EXE) -> int | None:
-    """PID of the running game, found by process name only."""
+    """PID of the running game, found by process name or executable path only."""
     if sys.platform != "win32":
         return None
     import ctypes
@@ -76,6 +107,11 @@ def find_game_pid(exe: str = GAME_EXE) -> int | None:
 
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                               ctypes.POINTER(wintypes.DWORD)]
     snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     if not snap or snap == wintypes.HANDLE(-1).value:
         return None
@@ -84,8 +120,13 @@ def find_game_pid(exe: str = GAME_EXE) -> int | None:
         entry.dwSize = ctypes.sizeof(entry)
         ok = k32.Process32FirstW(snap, ctypes.byref(entry))
         while ok:
-            if entry.szExeFile.lower() == exe.lower():
+            name = entry.szExeFile
+            if name.lower() == exe.lower():
                 return int(entry.th32ProcessID)
+            if name.lower() == LAUNCHER_EXE.lower():
+                path = _image_path(k32, int(entry.th32ProcessID))
+                if is_game_process(name, path, exe):
+                    return int(entry.th32ProcessID)
             ok = k32.Process32NextW(snap, ctypes.byref(entry))
     finally:
         k32.CloseHandle(snap)

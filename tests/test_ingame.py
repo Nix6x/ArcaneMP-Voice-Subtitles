@@ -138,3 +138,14 @@ def test_ingame_build_offers_once(qapp, monkeypatch, tmp_path):
     assert shown == [1]
     s = load_settings(path)
     assert s.ingame_offered and not s.ingame_enabled
+
+
+def test_game_found_under_the_launchers_process_name():
+    from arcane_subtitles.ingame import is_game_process
+
+    game = r"D:\SteamLibrary\steamapps\common\Hogwarts Legacy\Phoenix\Binaries\Win64\HogwartsLegacy.exe"
+    assert is_game_process("ArcaneMPLauncher.exe", game)
+    assert not is_game_process("ArcaneMPLauncher.exe", r"D:\ArcaneMP-1.16.4\client\ArcaneMPLauncher.exe")
+    assert not is_game_process("ArcaneMPLauncher.exe", None)
+    assert is_game_process("HogwartsLegacy.exe", None)
+    assert not is_game_process("ArcaneMPLauncher.exe", r"C:\x\NotHogwartsLegacy.exe")
