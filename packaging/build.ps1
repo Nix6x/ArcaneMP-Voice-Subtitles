@@ -55,6 +55,7 @@ foreach ($d in "Overlay", "InGame") {
   Copy-Item -Recurse arcanemp-resource\voice-subtitles\package.json, arcanemp-resource\voice-subtitles\README.md, arcanemp-resource\voice-subtitles\server, arcanemp-resource\voice-subtitles\client $res
 }
 
-Compress-Archive -Force dist\ArcaneMP-Voice-Subtitles-Overlay\* dist\ArcaneMP-Voice-Subtitles-Overlay.zip
-Compress-Archive -Force dist\ArcaneMP-Voice-Subtitles-InGame\* dist\ArcaneMP-Voice-Subtitles-InGame.zip
+# Each zip holds one folder, so extracting it doesn't scatter files.
+Compress-Archive -Force dist\ArcaneMP-Voice-Subtitles-Overlay dist\ArcaneMP-Voice-Subtitles-Overlay.zip
+Compress-Archive -Force dist\ArcaneMP-Voice-Subtitles-InGame dist\ArcaneMP-Voice-Subtitles-InGame.zip
 Write-Host "Done: dist\ArcaneMP-Voice-Subtitles-Overlay.zip and dist\ArcaneMP-Voice-Subtitles-InGame.zip"
