@@ -1,0 +1,4 @@
+PySide6>=6.7          # LGPL-3.0
+numpy>=1.24           # BSD-3-Clause
+faster-whisper>=1.1   # MIT (brings CTranslate2, MIT, and onnxruntime, MIT)
+sherpa-onnx>=1.12     # Apache-2.0, speaker embeddings

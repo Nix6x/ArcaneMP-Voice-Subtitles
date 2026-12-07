@@ -1,0 +1,54 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m pip install -r requirements.txt pytest
+          python -m pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Server resource tests
+        run: node --test arcanemp-resource/voice-subtitles/tests/scripts.test.mjs
+      - name: Build both packages
+        shell: pwsh
+        run: packaging\build.ps1
+      - name: Capture helper starts and reports errors
+        shell: pwsh
+        run: |
+          $exe = "native\capture\build\Release\arcane_capture.exe"
+          $p = Start-Process $exe -ArgumentList "--pid", "4294967000" -NoNewWindow -Wait -PassThru -RedirectStandardError err.txt
+          Get-Content err.txt
+          if ($p.ExitCode -ne 1 -or -not (Select-String -Path err.txt -Pattern "^error:")) { throw "unexpected helper behaviour" }
+      - name: Speech smoke test (faster-whisper tiny.en on CPU, real speech, latency)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force speech-test | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.en.tar.bz2" -OutFile speech-test\w.tar.bz2
+          tar -xjf speech-test\w.tar.bz2 -C speech-test
+          $wavs = "speech-test\sherpa-onnx-whisper-tiny.en\test_wavs"
+          python tools\eval_captions.py --wavs "$wavs\0.wav" "$wavs\1.wav" --whisper tiny.en --device cpu --speaker-model build\models\3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArcaneMP-Voice-Subtitles-Overlay
+          path: dist/ArcaneMP-Voice-Subtitles-Overlay/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArcaneMP-Voice-Subtitles-InGame
+          path: dist/ArcaneMP-Voice-Subtitles-InGame/
