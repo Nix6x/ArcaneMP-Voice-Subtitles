@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import theme
+from .notice import INGAME_NOTICE_VERSION
 from .settings import ALIGNMENTS, ANCHORS, WHISPER_COMPUTE_TYPES, WHISPER_MODELS, Settings
 
 # Rough guide shown under the model picker. Sizes are faster-whisper int8/fp16
@@ -192,6 +193,7 @@ class SettingsDialog(QDialog):
         left.addStretch()
         right.addWidget(self._build_timing_section())
         right.addWidget(self._build_whisper_section())
+        right.addWidget(self._build_mode_section())
         right.addStretch()
         cols.addLayout(left, 1)
         cols.addLayout(right, 1)
@@ -365,6 +367,33 @@ class SettingsDialog(QDialog):
         self.language.textChanged.connect(self._changed)
         return sec
 
+    def _build_mode_section(self) -> QWidget:
+        sec = _Section("In-game mode · experimental")
+        from .ingame import find_dll
+
+        self.ingame = QCheckBox("Allow loading captions into the game")
+        self.ingame.toggled.connect(self._ingame_toggled)
+        sec.row("", self.ingame)
+        if find_dll() is None:
+            self.ingame.setEnabled(False)
+            sec.row("", _hint("This is the overlay-only build. Get the in-game build to use this mode."))
+        else:
+            sec.row("", _hint("Off: captions float above the game (safe, recommended). On: adds a tray option "
+                              "that draws captions inside the game instead. Read the risks first."))
+        return sec
+
+    def _ingame_toggled(self, on: bool) -> None:
+        if on and not self._building and self._accepted_ingame < INGAME_NOTICE_VERSION:
+            from .notice import IngameRiskDialog  # noqa: PLC0415
+
+            if IngameRiskDialog(self).exec() == QDialog.Accepted:
+                self._accepted_ingame = INGAME_NOTICE_VERSION
+            else:
+                self.ingame.blockSignals(True)
+                self.ingame.setChecked(False)
+                self.ingame.blockSignals(False)
+        self._changed()
+
     # ---- state ------------------------------------------------------------
 
     def load(self, s: Settings) -> None:
@@ -392,6 +421,8 @@ class SettingsDialog(QDialog):
         self.device.setCurrentIndex(self.device.findData(s.whisper_device))
         self.compute_type.setCurrentIndex(self.compute_type.findData(s.whisper_compute_type))
         self.language.setText(s.language)
+        self.ingame.setChecked(s.ingame_enabled)
+        self._accepted_ingame = s.accepted_ingame_notice_version
         self._extra = {"feed_port": s.feed_port}
         self._building = building
         self._changed()
@@ -424,6 +455,8 @@ class SettingsDialog(QDialog):
             whisper_device=self.device.currentData(),
             whisper_compute_type=self.compute_type.currentData(),
             language=self.language.text().strip().lower(),
+            ingame_enabled=self.ingame.isChecked(),
+            accepted_ingame_notice_version=self._accepted_ingame,
             **self._extra,
         ).validated()
 

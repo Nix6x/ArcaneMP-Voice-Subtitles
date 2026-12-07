@@ -1,26 +1,60 @@
 # ArcaneMP-Voice-Subtitles
 A tool to use alongside ArcaneMP to offer live transcriptions of players speeches around you. Run locally on the client as servers do not have permission for accessing player voice audio.
 
+## Two ways to show captions
+
+| | **Overlay** (recommended) | **In-game** (experimental) |
+| --- | --- | --- |
+| How | A transparent, click-through window on top of the game | A DLL loaded into the game draws captions on its frames |
+| Touches the game | No | Yes: hooks DirectX 12 in `HogwartsLegacy.exe` |
+| Fullscreen | Windowed and borderless; exclusive fullscreen may hide it | Also exclusive fullscreen |
+| Risk | None to the game | Can crash the game, may look like tampering to ArcaneMP or a server |
+| Package | `ArcaneMP-Voice-Subtitles-Overlay` | `ArcaneMP-Voice-Subtitles-InGame` |
+
+Both use the same app, settings and caption style. The in-game package only adds the DLL; it
+stays off until you accept its risk notice, and is only loaded when you pick **Load captions into
+the game** from the tray menu. If it stops working, the overlay takes over again. Details and
+risks: [ingame/README.md](ingame/README.md).
+
 ## Subtitle overlay
 
-The companion app shows subtitles in a transparent window that sits on top of the game. Clicks and key presses go straight through it to the game, and it never takes focus.
+The companion app shows subtitles in a transparent window that sits on top of the game. Clicks and key presses go straight through it to the game, and it never takes focus. It is styled after the ArcaneMP launcher: dark navy panels, hairline gold borders, Marcellus headings and Source Sans 3 text (both bundled, SIL Open Font License).
 
-> Run the game in **windowed** or **borderless windowed** mode. Exclusive fullscreen hides every other window, the overlay included.
+> Run the game in **windowed** or **borderless windowed** mode if captions don't show. Exclusive fullscreen can hide every other window, the overlay included.
 
-### Run it
+### Crowds
 
-Requires Python 3.10+ on Windows.
+When several players talk at once:
+
+- Each speaker gets a stable colour (the four house colours first) and their own line, up to 4 at once, newest at the bottom.
+- Someone who keeps talking extends their own line instead of pushing others off. Long lines keep the newest words.
+- When two people are mid-sentence at the same time, both lines get a small **crosstalk** tag.
+
+### Run from source
+
+Requires 64-bit Python 3.10+ on Windows.
 
 ```
 pip install -r requirements.txt
 python -m arcane_subtitles --demo
 ```
 
+### Build the Windows packages
+
+```
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+```
+
+This builds `dist\ArcaneMP-Voice-Subtitles-Overlay.zip` and `dist\ArcaneMP-Voice-Subtitles-InGame.zip` (needs Visual Studio 2022 with C++, and CMake). The **Windows build** GitHub Actions workflow does the same and uploads both as artifacts.
+
 The app lives in the system tray. Right-click the tray icon for:
 
 - **Show subtitles**: hide or show the overlay
-- **Settings…**: font, colours, position, timing and Whisper options. Changes show live over the game with two sample lines; OK saves, Cancel puts things back.
-- **Clear subtitles** / **Show demo lines** / **Quit**
+- **Settings…**: font, colours, position, timing, crowd options, Whisper options and in-game mode. Changes show live over the game with two sample lines; Save keeps them, Cancel puts things back.
+- **Clear subtitles** / **Show demo lines** / **About and warnings…** / **Quit**
+- In-game build only, once turned on: **Load captions into the game** / **Remove captions from the game**
+
+On first launch the app shows a short notice about what it does and the grey areas (other players haven't agreed to be transcribed, captions can be wrong, no published ArcaneMP rule on companion tools).
 
 Options: `--demo` plays sample lines, `--settings` opens the settings window on start, `--config PATH` uses another settings file.
 
@@ -30,10 +64,11 @@ Saved to `%APPDATA%\ArcaneMP-Voice-Subtitles\settings.json`.
 
 | Group | Settings |
 | --- | --- |
-| Text | font, font size, text and speaker colours, outline width, background box opacity |
+| Text | font, font size, text and speaker colours (or a colour per speaker), outline width, panel opacity |
 | Position | monitor, top or bottom of screen, distance from that edge, alignment, max line width |
-| Timing | how long a line stays, how many lines at once, fade-out time |
+| Timing & crowds | how long a line stays, fade-out time, speakers shown at once, max rows per line, one line per speaker, crosstalk tag |
 | Speech recognition | Whisper model (tiny to large-v3 / large-v3-turbo), run on CPU, NVIDIA GPU or Auto, precision, language |
+| In-game mode | allow loading captions into the game (in-game build only, behind a risk notice) |
 
 The speech recognition settings are stored for the transcription engine to read; the overlay itself doesn't load a model.
 
@@ -42,16 +77,16 @@ The speech recognition settings are stored for the transcription engine to read;
 Any local process can put subtitles on screen by sending one JSON object per UDP packet to `127.0.0.1:47615` (port is `feed_port` in the settings file):
 
 ```json
-{"text": "Seventh floor, past the", "speaker": "Tobias", "id": "utt-12", "final": false}
-{"text": "Seventh floor, past the tapestry.", "speaker": "Tobias", "id": "utt-12", "final": true}
+{"text": "Seventh floor, past the", "speaker": "Speaker 2", "id": "utt-12", "final": false}
+{"text": "Seventh floor, past the tapestry.", "speaker": "Speaker 2", "id": "utt-12", "final": true}
 {"clear": true}
 ```
 
-Only `text` is required. Reuse an `id` to update a line in place while it is still being transcribed; a line only starts its on-screen countdown once it is `final`. From Python:
+Only `text` is required. Add `"crosstalk": true/false` to override the overlay's own guess. Reuse an `id` to update a line in place while it is still being transcribed; a line only starts its on-screen countdown once it is `final`. From Python:
 
 ```python
 from arcane_subtitles.feed import send_line
-send_line("Hello there", speaker="Seren")
+send_line("Hello there", speaker="Speaker 1")
 ```
 
 ### Tests
@@ -60,3 +95,5 @@ send_line("Hello there", speaker="Seren")
 pip install pytest
 QT_QPA_PLATFORM=offscreen pytest
 ```
+
+The DLL's message parser has its own test: `g++ -std=c++17 -Iingame/src ingame/tests/protocol_test.cpp ingame/src/protocol.cpp && ./a.out`.

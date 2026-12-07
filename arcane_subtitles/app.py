@@ -11,10 +11,12 @@ from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from .feed_receiver import FeedReceiver
+from .ingame import DLL_NAME, GAME_EXE, IngameBridge, InjectError, find_dll, find_game_pid, inject
 from .overlay import OverlayWindow
 from .settings import Settings, default_settings_path, load_settings, save_settings
 from .settings_dialog import SettingsDialog
 from . import theme
+from .notice import INGAME_NOTICE_VERSION, NOTICE_VERSION, IngameRiskDialog, NoticeDialog
 
 DEMO_SCRIPT = [
     # (delay ms, speaker, text, id, final) - a small crowd talking over each other
@@ -42,10 +44,34 @@ class App(QObject):
         self.feed.lineReceived.connect(self.overlay.push)
         self.feed.clearRequested.connect(self.overlay.clear)
         self._dialog: SettingsDialog | None = None
+        self.bridge: IngameBridge | None = None
+        self._user_show = True
         self.tray = self._build_tray()
+        self._sync_ingame()
+
+    def ensure_notice_accepted(self) -> bool:
+        """Show the first-launch notice until the user accepts it. False = quit."""
+        if self.settings.accepted_notice_version >= NOTICE_VERSION:
+            return True
+        if NoticeDialog(first_run=True).exec() != NoticeDialog.Accepted:
+            return False
+        self.settings.accepted_notice_version = NOTICE_VERSION
+        save_settings(self.settings, self.settings_path)
+        return True
+
+    def offer_ingame_once(self) -> None:
+        """In the in-game build (DLL bundled), ask once whether to turn the mode on."""
+        if self.settings.ingame_offered or self.settings.ingame_enabled or find_dll() is None:
+            return
+        self.settings.ingame_offered = True
+        if IngameRiskDialog().exec() == IngameRiskDialog.Accepted:
+            self.settings.ingame_enabled = True
+            self.settings.accepted_ingame_notice_version = INGAME_NOTICE_VERSION
+        save_settings(self.settings, self.settings_path)
+        self._sync_ingame()
 
     def start(self) -> None:
-        self.overlay.show()
+        self._update_visibility()
         if not self.feed.start():
             self.notify(f"Couldn't listen on port {self.settings.feed_port}; is another copy running?")
         if self.tray:
@@ -60,12 +86,17 @@ class App(QObject):
         tray.setToolTip("ArcaneMP Voice Subtitles")
         menu = QMenu()
         self._show_action = QAction("Show subtitles", menu, checkable=True, checked=True)
-        self._show_action.toggled.connect(self.overlay.setVisible)
+        self._show_action.toggled.connect(self._set_user_show)
         menu.addAction(self._show_action)
         menu.addAction("Settings…", self.open_settings)
         menu.addAction("Clear subtitles", self.overlay.clear)
         menu.addAction("Show demo lines", self.run_demo)
         menu.addSeparator()
+        self._ingame_sep = menu.addSeparator()
+        self._load_action = menu.addAction("Load captions into the game (experimental)", self.load_into_game)
+        self._unload_action = menu.addAction("Remove captions from the game", self.remove_from_game)
+        menu.addSeparator()
+        menu.addAction("About and warnings…", lambda: NoticeDialog(first_run=False).exec())
         menu.addAction("Quit", QApplication.quit)
         tray.setContextMenu(menu)
         tray.activated.connect(
@@ -80,6 +111,70 @@ class App(QObject):
         else:
             print(message, file=sys.stderr)
 
+    # ---- visibility & in-game mode -----------------------------------------
+
+    def _set_user_show(self, on: bool) -> None:
+        self._user_show = on
+        self._update_visibility()
+
+    def _update_visibility(self) -> None:
+        in_game = self.bridge is not None and self.bridge.status == "rendering"
+        self.overlay.setVisible(self._dialog is not None or (self._user_show and not in_game))
+
+    def _sync_ingame(self) -> None:
+        """Create or drop the bridge and tray entries to match the setting."""
+        enabled = self.settings.ingame_enabled
+        if enabled and self.bridge is None:
+            self.bridge = IngameBridge(self.overlay, self)
+            self.bridge.statusChanged.connect(self._ingame_status)
+        elif not enabled and self.bridge is not None:
+            if self.bridge.status != "off":
+                self.bridge.request_unload()
+            self.bridge.deleteLater()
+            self.bridge = None
+        if self.tray:
+            for a in (self._ingame_sep, self._load_action, self._unload_action):
+                a.setVisible(enabled)
+            self._unload_action.setEnabled(bool(self.bridge and self.bridge.status != "off"))
+        self._update_visibility()
+
+    def load_into_game(self) -> None:
+        if not self.bridge:
+            return
+        if self.bridge.status != "off":
+            self.notify("Captions are already loaded into the game.")
+            return
+        dll = find_dll()
+        if dll is None:
+            self.notify(f"Couldn't find {DLL_NAME}. Build it from the ingame folder or reinstall.")
+            return
+        pid = find_game_pid()
+        if pid is None:
+            self.notify(f"{GAME_EXE} isn't running. Start the game first.")
+            return
+        try:
+            inject(pid, dll)
+        except InjectError as e:
+            self.notify(str(e))
+            return
+        self.notify("Loaded. Captions will move into the game once it draws its next frame.")
+
+    def remove_from_game(self) -> None:
+        if self.bridge and self.bridge.status != "off":
+            self.bridge.request_unload()
+            self.notify("Removing captions from the game. The normal overlay takes over.")
+
+    def _ingame_status(self, status: str) -> None:
+        messages = {
+            "rendering": "Captions are now drawn inside the game.",
+            "unsupported": "In-game mode couldn't hook this game's graphics. Using the normal overlay.",
+        }
+        if status in messages:
+            self.notify(messages[status])
+        if self.tray:
+            self._unload_action.setEnabled(status != "off")
+        self._update_visibility()
+
     # ---- settings ---------------------------------------------------------
 
     def open_settings(self) -> None:
@@ -87,19 +182,19 @@ class App(QObject):
             self._dialog.raise_()
             self._dialog.activateWindow()
             return
-        self.overlay.show()
-        self.overlay.set_preview(True)
         dlg = SettingsDialog(self.settings)
+        self._dialog = dlg
+        self._update_visibility()
+        self.overlay.set_preview(True)
         dlg.previewChanged.connect(self.overlay.apply_settings)
         dlg.saved.connect(self._save)
         dlg.finished.connect(self._settings_closed)
-        self._dialog = dlg
         dlg.show()
 
     def _settings_closed(self, _result: int) -> None:
         self.overlay.set_preview(False)
-        self.overlay.setVisible(self._show_action.isChecked() if self.tray else True)
         self._dialog = None
+        self._update_visibility()
 
     def _save(self, new: Settings) -> None:
         old = self.settings
@@ -108,6 +203,7 @@ class App(QObject):
         self.overlay.apply_settings(new)
         if new.feed_port != old.feed_port:
             self.feed.restart(new.feed_port)
+        self._sync_ingame()
         self.settingsSaved.emit(new)
 
     # ---- demo -------------------------------------------------------------
@@ -149,6 +245,9 @@ def main(argv: list[str] | None = None) -> int:
     qt_app.setStyleSheet(theme.stylesheet())  # tray menu and dialogs
 
     app = App(args.config)
+    if not app.ensure_notice_accepted():
+        return 0
+    app.offer_ingame_once()
     app.start()
     if args.settings or app.tray is None and not args.demo:
         app.open_settings()

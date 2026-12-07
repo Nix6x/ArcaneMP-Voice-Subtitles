@@ -73,6 +73,15 @@ class Settings:
     # Local feed that other processes can send subtitle lines to
     feed_port: int = 47615
 
+    # Which version of the first-launch notice the user has accepted (0 = none)
+    accepted_notice_version: int = 0
+
+    # Experimental in-game mode (loads a DLL into the game). Off unless the user
+    # turns it on and accepts its own risk notice.
+    ingame_enabled: bool = False
+    accepted_ingame_notice_version: int = 0
+    ingame_offered: bool = False  # the in-game build asks once on first run
+
     def validated(self) -> "Settings":
         """Return a copy with every value clamped or reset into a valid range."""
         d = Settings()
@@ -91,6 +100,11 @@ class Settings:
             if not isinstance(getattr(s, name), bool):
                 setattr(s, name, getattr(d, name))
         s.feed_port = _clamp_int(s.feed_port, 1024, 65535, d.feed_port)
+        s.accepted_notice_version = _clamp_int(s.accepted_notice_version, 0, 1000, 0)
+        s.accepted_ingame_notice_version = _clamp_int(s.accepted_ingame_notice_version, 0, 1000, 0)
+        for name in ("ingame_enabled", "ingame_offered"):
+            if not isinstance(getattr(s, name), bool):
+                setattr(s, name, False)
         if s.anchor not in ANCHORS:
             s.anchor = d.anchor
         if s.alignment not in ALIGNMENTS:
