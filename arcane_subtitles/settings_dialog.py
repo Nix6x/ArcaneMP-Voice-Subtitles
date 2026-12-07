@@ -190,10 +190,10 @@ class SettingsDialog(QDialog):
         right.setSpacing(22)
         left.addWidget(self._build_text_section())
         left.addWidget(self._build_position_section())
+        left.addWidget(self._build_mode_section())
         left.addStretch()
         right.addWidget(self._build_timing_section())
         right.addWidget(self._build_whisper_section())
-        right.addWidget(self._build_mode_section())
         right.addStretch()
         cols.addLayout(left, 1)
         cols.addLayout(right, 1)
@@ -368,10 +368,15 @@ class SettingsDialog(QDialog):
         return sec
 
     def _build_mode_section(self) -> QWidget:
-        sec = _Section("In-game mode · experimental")
+        sec = _Section("In the game")
+        self.nametag_captions = QCheckBox("Captions above the speaker's nametag")
+        self.nametag_captions.toggled.connect(self._changed)
+        sec.row("", self.nametag_captions)
+        sec.row("", _hint("Works on servers that run the voice-subtitles resource. Uses ArcaneMP's own "
+                          "scripting, so nothing is injected. Elsewhere it does nothing."))
         from .ingame import find_dll
 
-        self.ingame = QCheckBox("Allow loading captions into the game")
+        self.ingame = QCheckBox("Allow loading captions into the game (experimental)")
         self.ingame.toggled.connect(self._ingame_toggled)
         sec.row("", self.ingame)
         if find_dll() is None:
@@ -422,6 +427,7 @@ class SettingsDialog(QDialog):
         self.compute_type.setCurrentIndex(self.compute_type.findData(s.whisper_compute_type))
         self.language.setText(s.language)
         self.ingame.setChecked(s.ingame_enabled)
+        self.nametag_captions.setChecked(s.nametag_captions)
         self._accepted_ingame = s.accepted_ingame_notice_version
         self._extra = {"feed_port": s.feed_port}
         self._building = building
@@ -456,6 +462,7 @@ class SettingsDialog(QDialog):
             whisper_compute_type=self.compute_type.currentData(),
             language=self.language.text().strip().lower(),
             ingame_enabled=self.ingame.isChecked(),
+            nametag_captions=self.nametag_captions.isChecked(),
             accepted_ingame_notice_version=self._accepted_ingame,
             **self._extra,
         ).validated()

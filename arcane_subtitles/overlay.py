@@ -63,6 +63,7 @@ class OverlayWindow(QWidget):
         )
         self._preview = False
         self._blocks: list[_Block] = []
+        self._name_resolver = lambda speaker: ""
 
         self.setWindowTitle("ArcaneMP Subtitles")
         self.setWindowFlags(
@@ -93,9 +94,18 @@ class OverlayWindow(QWidget):
 
     def push(
         self, text: str, speaker: str = "", id: str | None = None, final: bool = True, crosstalk=None
-    ) -> None:
-        self.buffer.push(text, speaker=speaker, id=id, final=final, crosstalk=crosstalk)
+    ) -> SubtitleLine | None:
+        line = self.buffer.push(text, speaker=speaker, id=id, final=final, crosstalk=crosstalk)
         self._relayout()
+        return line
+
+    def set_name_resolver(self, resolver) -> None:
+        """resolver(voice_label) -> player name or ''. Names replace "Speaker 2" in headers."""
+        self._name_resolver = resolver
+        self._relayout()
+
+    def display_speaker(self, speaker: str) -> str:
+        return (self._name_resolver(speaker) if speaker else "") or speaker
 
     def clear(self) -> None:
         self.buffer.clear()
@@ -170,7 +180,7 @@ class OverlayWindow(QWidget):
                 rows = rows[-s.max_rows_per_line :]
                 rows[0] = ["\u2026" + rows[0][0]] + rows[0][1:]
             tag = "crosstalk" if (s.show_crosstalk and line.crosstalk) else ""
-            block = _Block(line, rows, line.speaker, tag, self._speaker_color(line.speaker))
+            block = _Block(line, rows, self.display_speaker(line.speaker), tag, self._speaker_color(line.speaker))
             text_w = max((_row_width(r, fm) for r in rows), default=0)
             head_w = _header_width(block, hfm)
             block.width = max(text_w, head_w) + 2 * pad_x

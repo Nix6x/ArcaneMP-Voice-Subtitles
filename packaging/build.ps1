@@ -26,6 +26,13 @@ Copy-Item README.md dist\ArcaneMP-Voice-Subtitles-Overlay\
 Copy-Item README.md dist\ArcaneMP-Voice-Subtitles-InGame\
 Copy-Item ingame\README.md dist\ArcaneMP-Voice-Subtitles-InGame\IN-GAME-MODE.md
 
+# The optional server resource, for server owners (tests left out)
+foreach ($d in "Overlay", "InGame") {
+  $res = "dist\ArcaneMP-Voice-Subtitles-$d\server-resource\voice-subtitles"
+  New-Item -ItemType Directory -Force $res | Out-Null
+  Copy-Item -Recurse arcanemp-resource\voice-subtitles\package.json, arcanemp-resource\voice-subtitles\README.md, arcanemp-resource\voice-subtitles\server, arcanemp-resource\voice-subtitles\client $res
+}
+
 Compress-Archive -Force dist\ArcaneMP-Voice-Subtitles-Overlay\* dist\ArcaneMP-Voice-Subtitles-Overlay.zip
 Compress-Archive -Force dist\ArcaneMP-Voice-Subtitles-InGame\* dist\ArcaneMP-Voice-Subtitles-InGame.zip
 Write-Host "Done: dist\ArcaneMP-Voice-Subtitles-Overlay.zip and dist\ArcaneMP-Voice-Subtitles-InGame.zip"

@@ -76,6 +76,9 @@ class Settings:
     # Which version of the first-launch notice the user has accepted (0 = none)
     accepted_notice_version: int = 0
 
+    # Captions above nametags, on servers running the voice-subtitles resource
+    nametag_captions: bool = True
+
     # Experimental in-game mode (loads a DLL into the game). Off unless the user
     # turns it on and accepts its own risk notice.
     ingame_enabled: bool = False
@@ -102,6 +105,8 @@ class Settings:
         s.feed_port = _clamp_int(s.feed_port, 1024, 65535, d.feed_port)
         s.accepted_notice_version = _clamp_int(s.accepted_notice_version, 0, 1000, 0)
         s.accepted_ingame_notice_version = _clamp_int(s.accepted_ingame_notice_version, 0, 1000, 0)
+        if not isinstance(s.nametag_captions, bool):
+            s.nametag_captions = d.nametag_captions
         for name in ("ingame_enabled", "ingame_offered"):
             if not isinstance(getattr(s, name), bool):
                 setattr(s, name, False)

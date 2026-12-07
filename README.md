@@ -16,6 +16,19 @@ stays off until you accept its risk notice, and is only loaded when you pick **L
 the game** from the tray menu. If it stops working, the overlay takes over again. Details and
 risks: [ingame/README.md](ingame/README.md).
 
+## Captions above nametags
+
+On servers that install the optional [`voice-subtitles` resource](arcanemp-resource/voice-subtitles/README.md), captions also appear **above the speaking player's nametag**, and the overlay shows player names instead of "Speaker 1". It uses ArcaneMP's own scripting API (`Nametags.setLabel`), so nothing is injected and nothing changes for players without the app.
+
+How it fits together:
+
+1. The server resource tells each player who near them starts and stops talking. This is ArcaneMP's own talking signal, and no audio is involved.
+2. Its client script loads a small page from this app (`http://127.0.0.1:47618/`) in an invisible web view. The page relays over a local WebSocket that only accepts that page.
+3. The app matches each caption to whoever was talking while it was said. With several talkers it learns which voice ("Speaker 2") belongs to which player.
+4. The client script draws the caption above that player's name. It follows them and hides behind cover the same way the name does.
+
+Turn it off under Settings → In the game. On servers without the resource it does nothing.
+
 ## Subtitle overlay
 
 The companion app shows subtitles in a transparent window that sits on top of the game. Clicks and key presses go straight through it to the game, and it never takes focus. It is styled after the ArcaneMP launcher: dark navy panels, hairline gold borders, Marcellus headings and Source Sans 3 text (both bundled, SIL Open Font License).
@@ -68,7 +81,7 @@ Saved to `%APPDATA%\ArcaneMP-Voice-Subtitles\settings.json`.
 | Position | monitor, top or bottom of screen, distance from that edge, alignment, max line width |
 | Timing & crowds | how long a line stays, fade-out time, speakers shown at once, max rows per line, one line per speaker, crosstalk tag |
 | Speech recognition | Whisper model (tiny to large-v3 / large-v3-turbo), run on CPU, NVIDIA GPU or Auto, precision, language |
-| In-game mode | allow loading captions into the game (in-game build only, behind a risk notice) |
+| In the game | captions above nametags (servers with the resource), and the experimental in-game mode (in-game build only, behind a risk notice) |
 
 The speech recognition settings are stored for the transcription engine to read; the overlay itself doesn't load a model.
 
@@ -95,5 +108,7 @@ send_line("Hello there", speaker="Speaker 1")
 pip install pytest
 QT_QPA_PLATFORM=offscreen pytest
 ```
+
+The server resource's scripts have Node tests: `node --test arcanemp-resource/voice-subtitles/tests/scripts.test.mjs`.
 
 The DLL's message parser has its own test: `g++ -std=c++17 -Iingame/src ingame/tests/protocol_test.cpp ingame/src/protocol.cpp && ./a.out`.

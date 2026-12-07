@@ -165,7 +165,7 @@ def inject(pid: int, dll: Path, timeout_ms: int = 10000) -> None:
 # ---- talking to the DLL -----------------------------------------------------
 
 
-def encode_state(settings: Settings, buffer: SubtitleBuffer, opacity_of, color_of) -> bytes:
+def encode_state(settings: Settings, buffer: SubtitleBuffer, opacity_of, color_of, name_of=lambda sp: sp) -> bytes:
     s = settings
     records = [
         f"V{US}{PROTOCOL_VERSION}",
@@ -192,7 +192,7 @@ def encode_state(settings: Settings, buffer: SubtitleBuffer, opacity_of, color_o
             tag,
             "0" if line.final else "1",
             f"{opacity_of(line):.2f}",
-            _clean(line.speaker),
+            _clean(name_of(line.speaker)),
             _clean(line.display_text),
         ]
         records.append(US.join(fields))
@@ -231,7 +231,9 @@ class IngameBridge(QObject):
 
     def payload(self) -> bytes:
         o = self.overlay
-        return encode_state(o.settings, o.buffer, o._line_opacity, lambda sp: o._speaker_color(sp).name())
+        return encode_state(
+            o.settings, o.buffer, o._line_opacity, lambda sp: o._speaker_color(sp).name(), o.display_speaker
+        )
 
     def _send(self, data: bytes) -> None:
         try:

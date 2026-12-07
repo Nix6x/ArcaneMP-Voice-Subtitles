@@ -11,6 +11,7 @@ from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from .feed_receiver import FeedReceiver
+from .nametags import NametagBridge
 from .ingame import DLL_NAME, GAME_EXE, IngameBridge, InjectError, find_dll, find_game_pid, inject
 from .overlay import OverlayWindow
 from .settings import Settings, default_settings_path, load_settings, save_settings
@@ -41,7 +42,8 @@ class App(QObject):
         self.settings = load_settings(self.settings_path)
         self.overlay = OverlayWindow(self.settings)
         self.feed = FeedReceiver(self.settings.feed_port, self)
-        self.feed.lineReceived.connect(self.overlay.push)
+        self.feed.lineReceived.connect(self.on_line)
+        self.nametags: NametagBridge | None = None
         self.feed.clearRequested.connect(self.overlay.clear)
         self._dialog: SettingsDialog | None = None
         self.bridge: IngameBridge | None = None
@@ -70,7 +72,36 @@ class App(QObject):
         save_settings(self.settings, self.settings_path)
         self._sync_ingame()
 
+    def on_line(self, text, speaker="", id=None, final=True, crosstalk=None) -> None:
+        line = self.overlay.push(text, speaker, id, final, crosstalk)
+        if self.nametags is not None:
+            self.nametags.on_line(line)
+
+    def _sync_nametags(self) -> None:
+        """Start or stop the bridge to the voice-subtitles server resource."""
+        if self.settings.nametag_captions and self.nametags is None:
+            self.nametags = NametagBridge(self.overlay, parent=self)
+            if not self.nametags.start():
+                self.notify("Couldn't open the local port for nametag captions; is another copy running?")
+            self.nametags.connectedChanged.connect(self._nametags_connected)
+            self.nametags.namesChanged.connect(self.overlay._relayout)
+            self.overlay.set_name_resolver(self.nametags.display_name)
+        elif not self.settings.nametag_captions and self.nametags is not None:
+            self.nametags.stop()
+            self.nametags.deleteLater()
+            self.nametags = None
+            self.overlay.set_name_resolver(lambda speaker: "")
+
+    def _nametags_connected(self, connected: bool) -> None:
+        if connected:
+            self.notify("This server supports captions above nametags. They'll show over whoever is talking.")
+        if self.tray:
+            self.tray.setToolTip(
+                "ArcaneMP Voice Subtitles" + (" · nametag captions on" if connected else "")
+            )
+
     def start(self) -> None:
+        self._sync_nametags()
         self._update_visibility()
         if not self.feed.start():
             self.notify(f"Couldn't listen on port {self.settings.feed_port}; is another copy running?")
@@ -204,6 +235,7 @@ class App(QObject):
         if new.feed_port != old.feed_port:
             self.feed.restart(new.feed_port)
         self._sync_ingame()
+        self._sync_nametags()
         self.settingsSaved.emit(new)
 
     # ---- demo -------------------------------------------------------------
@@ -212,7 +244,7 @@ class App(QObject):
         t = 0
         for delay, speaker, text, line_id, final in DEMO_SCRIPT:
             t += delay
-            QTimer.singleShot(t, lambda s=speaker, x=text, i=line_id, f=final: self.overlay.push(x, s, i, f))
+            QTimer.singleShot(t, lambda s=speaker, x=text, i=line_id, f=final: self.on_line(x, s, i, f))
 
 
 def _make_icon() -> QIcon:

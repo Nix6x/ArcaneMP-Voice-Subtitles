@@ -1,0 +1,12 @@
+{
+  "name": "voice-subtitles",
+  "version": "0.1.0",
+  "author": "ArcaneMP Voice Subtitles contributors",
+  "description": "Opt-in helper for the ArcaneMP Voice Subtitles companion app: shows voice chat captions above the speaking player's nametag for players who run the app.",
+  "license": "MIT",
+  "mafiahub": {
+    "serverScripts": ["server/main.js"],
+    "clientScripts": ["client/main.js"],
+    "errorBehavior": "continue"
+  }
+}
