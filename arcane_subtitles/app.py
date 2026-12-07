@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -36,8 +37,10 @@ DEMO_SCRIPT = [
 class App(QObject):
     settingsSaved = Signal(object)  # for the transcription engine to restart with new model options
 
-    def __init__(self, settings_path: Path | None = None):
+    def __init__(self, settings_path: Path | None = None, listen_wav: str | None = None):
         super().__init__()
+        self._listen_wav = listen_wav
+        self.speech = None  # SpeechPipeline, created on start()
         self.settings_path = settings_path or default_settings_path()
         self.settings = load_settings(self.settings_path)
         self.overlay = OverlayWindow(self.settings)
@@ -100,7 +103,69 @@ class App(QObject):
                 "ArcaneMP Voice Subtitles" + (" · nametag captions on" if connected else "")
             )
 
+    # ---- listening -------------------------------------------------------
+
+    def _sync_listening(self, old: Settings | None = None) -> None:
+        """Start, stop or restart speech recognition to match the settings."""
+        want = self.settings.listen_enabled or self._listen_wav is not None
+        if not want:
+            if self.speech is not None:
+                self.speech.stop()
+            return
+        if self.speech is None:
+            try:
+                from .speech.pipeline import SpeechPipeline
+            except ImportError as e:  # a build without the speech libraries
+                self._speech_status("error", f"Speech recognition isn't installed ({e.name}).")
+                return
+            self.speech = SpeechPipeline(self, wav=self._listen_wav)
+            self.speech.lineReady.connect(self.on_line)
+            self.speech.statusChanged.connect(self._speech_status)
+            self.speech.hint.connect(self._speech_hint)
+        if old is None or self.speech.state == "off" or self.speech.needs_restart(old, self.settings):
+            self.speech.start(self.settings)
+        else:
+            self.speech.apply_live(self.settings)
+
+    def _set_listening(self, on: bool) -> None:
+        if on == self.settings.listen_enabled:
+            return
+        old = self.settings
+        self.settings = replace(old, listen_enabled=on)
+        save_settings(self.settings, self.settings_path)
+        self._sync_listening(old)
+
+    _STATUS_PREFIX = {
+        "off": "Captions: off",
+        "loading": "Captions: starting",
+        "downloading": "Captions: downloading",
+        "waiting": "Captions: waiting for the game",
+        "listening": "Captions: listening",
+        "error": "Captions: problem",
+    }
+
+    def _speech_status(self, state: str, detail: str) -> None:
+        if self.tray:
+            self._status_action.setText(self._STATUS_PREFIX.get(state, state))
+            self._status_action.setToolTip(detail)
+            self.tray.setToolTip(f"ArcaneMP Voice Subtitles\n{detail}" if detail else "ArcaneMP Voice Subtitles")
+        if state in ("error", "downloading") or (state == "listening" and self.speech and self.speech.engine_note):
+            note = self.speech.engine_note if state == "listening" and self.speech else ""
+            self.notify(note or detail)
+        elif not self.tray:
+            print(f"[{state}] {detail}", file=sys.stderr)
+
+    def _speech_hint(self, kind: str) -> None:
+        if kind == "game_sound":
+            self.notify("Lots of game sound is getting in the way of voices. For better captions, turn on "
+                        "Mute all game sound in ArcaneMP's Audio settings (voice chat keeps playing).")
+
+    def stop(self) -> None:
+        if self.speech is not None:
+            self.speech.stop()
+
     def start(self) -> None:
+        self._sync_listening()
         self._sync_nametags()
         self._update_visibility()
         if not self.feed.start():
@@ -116,6 +181,14 @@ class App(QObject):
         tray = QSystemTrayIcon(_make_icon(), self)
         tray.setToolTip("ArcaneMP Voice Subtitles")
         menu = QMenu()
+        self._status_action = QAction("Captions: off", menu)
+        self._status_action.setEnabled(False)
+        menu.addAction(self._status_action)
+        self._listen_action = QAction("Listen to voice chat", menu, checkable=True,
+                                      checked=self.settings.listen_enabled)
+        self._listen_action.toggled.connect(self._set_listening)
+        menu.addAction(self._listen_action)
+        menu.addSeparator()
         self._show_action = QAction("Show subtitles", menu, checkable=True, checked=True)
         self._show_action.toggled.connect(self._set_user_show)
         menu.addAction(self._show_action)
@@ -236,6 +309,7 @@ class App(QObject):
             self.feed.restart(new.feed_port)
         self._sync_ingame()
         self._sync_nametags()
+        self._sync_listening(old)
         self.settingsSaved.emit(new)
 
     # ---- demo -------------------------------------------------------------
@@ -268,6 +342,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--demo", action="store_true", help="show some sample subtitles on start")
     parser.add_argument("--settings", action="store_true", help="open the settings window on start")
     parser.add_argument("--config", type=Path, help="settings file to use instead of the default")
+    parser.add_argument("--listen-wav", metavar="FILE", help="caption a 16-bit WAV file instead of the game (testing)")
     args = parser.parse_args(argv)
 
     qt_app = QApplication(sys.argv[:1])
@@ -276,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
     theme.load_fonts()
     qt_app.setStyleSheet(theme.stylesheet())  # tray menu and dialogs
 
-    app = App(args.config)
+    app = App(args.config, listen_wav=args.listen_wav)
     if not app.ensure_notice_accepted():
         return 0
     app.offer_ingame_once()
@@ -285,4 +360,5 @@ def main(argv: list[str] | None = None) -> int:
         app.open_settings()
     if args.demo:
         app.run_demo()
+    qt_app.aboutToQuit.connect(app.stop)
     return qt_app.exec()

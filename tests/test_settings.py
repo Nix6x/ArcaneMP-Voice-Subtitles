@@ -42,3 +42,13 @@ def test_cpu_cannot_use_float16():
     assert s.whisper_compute_type == "int8"
     s = Settings(whisper_device="cuda", whisper_compute_type="float16").validated()
     assert s.whisper_compute_type == "float16"
+
+
+def test_listening_options_validate():
+    s = Settings.from_dict({"audio_source": "mic", "live_captions": "yes", "tell_voices_apart": False,
+                            "listen_enabled": 0})
+    assert s.audio_source == "game"
+    assert s.live_captions is True  # bad value -> default
+    assert s.tell_voices_apart is False
+    assert s.listen_enabled is True
+    assert Settings.from_dict({"audio_source": "system"}).audio_source == "system"

@@ -32,6 +32,8 @@ WHISPER_COMPUTE_TYPES = ("auto", "int8", "int8_float16", "float16", "float32")
 # Compute types that CTranslate2 can run on a CPU.
 CPU_COMPUTE_TYPES = ("auto", "int8", "float32")
 
+AUDIO_SOURCES = ("game", "system")  # just Hogwarts Legacy, or everything playing
+
 ANCHORS = ("bottom", "top")
 ALIGNMENTS = ("center", "left", "right")
 
@@ -70,6 +72,12 @@ class Settings:
     whisper_compute_type: str = "auto"
     language: str = "en"  # "" = auto-detect
 
+    # Listening
+    listen_enabled: bool = True  # turn the game's voice chat into captions
+    audio_source: str = "game"  # "game" (Hogwarts Legacy only) or "system"
+    live_captions: bool = True  # show words while someone is still talking
+    tell_voices_apart: bool = True  # Speaker 1, Speaker 2... with their own lines
+
     # Local feed that other processes can send subtitle lines to
     feed_port: int = 47615
 
@@ -99,7 +107,8 @@ class Settings:
         s.max_lines = _clamp_int(s.max_lines, 1, 10, d.max_lines)
         s.fade_ms = _clamp_int(s.fade_ms, 0, 3000, d.fade_ms)
         s.max_rows_per_line = _clamp_int(s.max_rows_per_line, 1, 10, d.max_rows_per_line)
-        for name in ("color_per_speaker", "merge_speakers", "show_crosstalk"):
+        for name in ("color_per_speaker", "merge_speakers", "show_crosstalk",
+                     "listen_enabled", "live_captions", "tell_voices_apart"):
             if not isinstance(getattr(s, name), bool):
                 setattr(s, name, getattr(d, name))
         s.feed_port = _clamp_int(s.feed_port, 1024, 65535, d.feed_port)
@@ -110,6 +119,8 @@ class Settings:
         for name in ("ingame_enabled", "ingame_offered"):
             if not isinstance(getattr(s, name), bool):
                 setattr(s, name, False)
+        if s.audio_source not in AUDIO_SOURCES:
+            s.audio_source = d.audio_source
         if s.anchor not in ANCHORS:
             s.anchor = d.anchor
         if s.alignment not in ALIGNMENTS:

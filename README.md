@@ -1,6 +1,23 @@
 # ArcaneMP-Voice-Subtitles
 A tool to use alongside ArcaneMP to offer live transcriptions of players speeches around you. Run locally on the client as servers do not have permission for accessing player voice audio.
 
+## How captions are made
+
+Everything runs on your own PC, and works on any server (no server add-on needed):
+
+1. **Capture.** A small helper (`arcane_capture.exe`) uses Windows *process loopback* to read only the sound Hogwarts Legacy plays, which includes ArcaneMP's voice chat. It doesn't inject, hook or read the game's memory. Needs Windows 10 version 2004 or newer. If that doesn't work for you, set **Listen to** to *Everything you hear*.
+2. **Voice activity detection.** Silero VAD (MIT) cuts the stream into turns at short pauses.
+3. **Who's talking.** Each turn gets a voice fingerprint (3D-Speaker CAM++ via sherpa-onnx, Apache-2.0). Voices are grouped into Speaker 1, Speaker 2… for the session, each with its own colour and line. A long turn whose halves sound like two different people is tagged **crosstalk**.
+4. **Transcription.** faster-whisper (MIT) turns each turn into text. While someone is still talking, a live preview updates about once a second.
+
+The first time a Whisper model size is used, it is downloaded (tiny 75 MB, small about 485 MB). Nothing is recorded or sent anywhere.
+
+> **Best accuracy:** in ArcaneMP's Audio settings turn on **Mute all game sound**. Voice chat keeps playing and Whisper only hears voices. The app reminds you if game sound is drowning voices out.
+
+Measured on a 4-core cloud CPU with the tiny English model, two speakers and overlapping speech: captions became final about **1.2 s** after someone stopped talking (0.6 s pause detection + 0.6 s work). Both speakers were kept apart correctly, and the overlap was tagged as crosstalk. Bigger models are more accurate but slower on a CPU; an NVIDIA GPU makes `small` to `large-v3-turbo` fast.
+
+**NVIDIA GPU:** CTranslate2 needs the CUDA 12 cuBLAS and cuDNN 9 libraries on your PATH. If they aren't found, the app says so and uses the CPU instead.
+
 ## Two ways to show captions
 
 | | **Overlay** (recommended) | **In-game** (experimental) |
@@ -62,6 +79,8 @@ This builds `dist\ArcaneMP-Voice-Subtitles-Overlay.zip` and `dist\ArcaneMP-Voice
 
 The app lives in the system tray. Right-click the tray icon for:
 
+- **Captions: listening / waiting for the game / …**: what speech recognition is doing (hover for details)
+- **Listen to voice chat**: turn captioning on or off
 - **Show subtitles**: hide or show the overlay
 - **Settings…**: font, colours, position, timing, crowd options, Whisper options and in-game mode. Changes show live over the game with two sample lines; Save keeps them, Cancel puts things back.
 - **Clear subtitles** / **Show demo lines** / **About and warnings…** / **Quit**
@@ -69,7 +88,7 @@ The app lives in the system tray. Right-click the tray icon for:
 
 On first launch the app shows a short notice about what it does and the grey areas (other players haven't agreed to be transcribed, captions can be wrong, no published ArcaneMP rule on companion tools).
 
-Options: `--demo` plays sample lines, `--settings` opens the settings window on start, `--config PATH` uses another settings file.
+Options: `--demo` plays sample lines, `--settings` opens the settings window on start, `--config PATH` uses another settings file, `--listen-wav FILE` captions a WAV file instead of the game (for testing).
 
 ### Settings
 
@@ -80,10 +99,8 @@ Saved to `%APPDATA%\ArcaneMP-Voice-Subtitles\settings.json`.
 | Text | font, font size, text and speaker colours (or a colour per speaker), outline width, panel opacity |
 | Position | monitor, top or bottom of screen, distance from that edge, alignment, max line width |
 | Timing & crowds | how long a line stays, fade-out time, speakers shown at once, max rows per line, one line per speaker, crosstalk tag |
-| Speech recognition | Whisper model (tiny to large-v3 / large-v3-turbo), run on CPU, NVIDIA GPU or Auto, precision, language |
+| Listening | Hogwarts Legacy only or everything you hear, live previews while people talk, tell voices apart, Whisper model (tiny to large-v3 / large-v3-turbo), CPU / NVIDIA GPU / Auto, precision, language |
 | In the game | captions above nametags (servers with the resource), and the experimental in-game mode (in-game build only, behind a risk notice) |
-
-The speech recognition settings are stored for the transcription engine to read; the overlay itself doesn't load a model.
 
 ### Sending lines to the overlay
 
@@ -108,6 +125,8 @@ send_line("Hello there", speaker="Speaker 1")
 pip install pytest
 QT_QPA_PLATFORM=offscreen pytest
 ```
+
+`tools/eval_captions.py` runs the real models on a scripted two-person conversation (with overlap) built from two WAV files, and prints each caption, its speaker label and the latency. The Windows CI runs it with `tiny.en`.
 
 The server resource's scripts have Node tests: `node --test arcanemp-resource/voice-subtitles/tests/scripts.test.mjs`.
 

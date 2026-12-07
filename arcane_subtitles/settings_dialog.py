@@ -228,6 +228,8 @@ class SettingsDialog(QDialog):
         self.load(self._original)
         self._building = False
         self.setMinimumWidth(860)
+        # Wrapped hint text makes Qt underestimate the height; use the full hint.
+        self.resize(860, self.layout().totalHeightForWidth(860))
 
     # ---- sections ---------------------------------------------------------
 
@@ -339,7 +341,21 @@ class SettingsDialog(QDialog):
         return sec
 
     def _build_whisper_section(self) -> QWidget:
-        sec = _Section("Speech recognition")
+        sec = _Section("Listening")
+        self.audio_source = QComboBox()
+        self.audio_source.addItem("Hogwarts Legacy only", "game")
+        self.audio_source.addItem("Everything you hear", "system")
+        self.live_captions = QCheckBox("Show words while people talk")
+        self.tell_voices_apart = QCheckBox("Tell voices apart")
+        tip = _hint("Tip: turn on Mute all game sound in ArcaneMP. Voice chat keeps playing.")
+        sec.row("Listen to", self.audio_source)
+        sec.row("", self.live_captions)
+        sec.row("", self.tell_voices_apart)
+        sec.row("", tip)
+        self.audio_source.currentIndexChanged.connect(self._changed)
+        self.live_captions.toggled.connect(self._changed)
+        self.tell_voices_apart.toggled.connect(self._changed)
+
         self.model = QComboBox()
         for m in WHISPER_MODELS:
             self.model.addItem(m, m)
@@ -426,6 +442,9 @@ class SettingsDialog(QDialog):
         self.device.setCurrentIndex(self.device.findData(s.whisper_device))
         self.compute_type.setCurrentIndex(self.compute_type.findData(s.whisper_compute_type))
         self.language.setText(s.language)
+        self.audio_source.setCurrentIndex(self.audio_source.findData(s.audio_source))
+        self.live_captions.setChecked(s.live_captions)
+        self.tell_voices_apart.setChecked(s.tell_voices_apart)
         self.ingame.setChecked(s.ingame_enabled)
         self.nametag_captions.setChecked(s.nametag_captions)
         self._accepted_ingame = s.accepted_ingame_notice_version
@@ -461,6 +480,9 @@ class SettingsDialog(QDialog):
             whisper_device=self.device.currentData(),
             whisper_compute_type=self.compute_type.currentData(),
             language=self.language.text().strip().lower(),
+            audio_source=self.audio_source.currentData(),
+            live_captions=self.live_captions.isChecked(),
+            tell_voices_apart=self.tell_voices_apart.isChecked(),
             ingame_enabled=self.ingame.isChecked(),
             nametag_captions=self.nametag_captions.isChecked(),
             accepted_ingame_notice_version=self._accepted_ingame,

@@ -5,11 +5,13 @@ from arcane_subtitles.settings_dialog import SettingsDialog
 def test_dialog_round_trips_settings(qapp):
     s = Settings(font_size=33, anchor="top", alignment="left", line_duration_s=7.5,
                  max_lines=4, whisper_model="large-v3-turbo", whisper_device="cuda",
-                 whisper_compute_type="float16", language="de")
+                 whisper_compute_type="float16", language="de", audio_source="system",
+                 live_captions=False, tell_voices_apart=False)
     d = SettingsDialog(s, cuda_devices=1)
     cur = d.current()
     for name in ("font_size", "anchor", "alignment", "line_duration_s", "max_lines",
-                 "whisper_model", "whisper_device", "whisper_compute_type", "language"):
+                 "whisper_model", "whisper_device", "whisper_compute_type", "language",
+                 "audio_source", "live_captions", "tell_voices_apart"):
         assert getattr(cur, name) == getattr(s, name), name
 
 
